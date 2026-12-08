@@ -27,3 +27,55 @@ Run without arguments to open the interactive menu:
 
 ```bash
 python gdbe.py
+```
+
+Or use CLI subcommands directly:
+
+### 1. Generate an encryption key
+```bash
+python gdbe.py keygen
+```
+Outputs a 64-character hex key. Paste this into Godot's export preset (`Export -> Encryption -> Encryption Key`).
+
+### 2. Build export templates
+`gdbe` downloads the requested Godot tag (or uses `--src`), patches `core/io/file_access_pack.cpp`, compiles a release template without debug symbols, and restores the source files afterward.
+
+```bash
+# Windows (x86_64) with custom magic header and LTO
+python gdbe.py build --ver 4.3 --platform windows --key YOUR_KEY --magic GAME --lto
+
+# Linux (x86_64)
+python gdbe.py build --ver 4.3 --platform linuxbsd --arch x86_64 --key YOUR_KEY --magic GAME
+
+# macOS Universal binary (compiles arm64 + x86_64 and merges via lipo)
+python gdbe.py build --ver 4.3 --platform macos --arch universal --key YOUR_KEY --magic GAME
+
+# Android (arm64)
+python gdbe.py build --ver 4.3 --platform android --arch arm64 --key YOUR_KEY --magic GAME
+
+# Web (WASM32)
+python gdbe.py build --ver 4.3 --platform web --key YOUR_KEY --magic GAME
+
+# Pass extra SCons flags if needed (e.g., threaded web build)
+python gdbe.py build --src ./godot-4.3-stable --platform web --key YOUR_KEY --scons-args threads=yes
+```
+
+Compiled templates appear in the `bin/` folder inside the Godot source directory. Assign them under `Custom Template -> Release` in Godot's export window.
+
+### 3. Patch exported builds (if using `--magic`)
+If you replaced `GDPC` with a custom 4-character signature, the stock Godot editor will still write `GDPC` when exporting. Instead of recompiling the editor, run `patch` on your exported build:
+
+```bash
+# Works on standalone .pck, desktop binaries with embedded PCK, .apk/.aab, and Web .zip exports
+python gdbe.py patch ./build/my_game.exe --magic GAME
+python gdbe.py patch ./build/my_game.x86_64 --magic GAME
+python gdbe.py patch ./build/my_game.apk --magic GAME
+python gdbe.py patch ./build/web_export.zip --magic GAME
+```
+
+*(Note: For Android `.apk` / `.aab`, modifying files inside the archive invalidates the signature, so re-sign it with `apksigner` afterward).*
+
+## Caveats
+
+* This stops automated unpackers and casual asset extraction. Anyone with a debugger (`x64dbg`, `Ghidra`, browser DevTools) willing to dump process memory at runtime can still extract decrypted assets, as with any client-side protection.
+* Tested on Godot 4.x. If a future engine update changes `FileAccessEncrypted::open_and_parse` in `core/io/file_access_pack.cpp`, the regex in `patch_godot_sources` will need to be updated.
